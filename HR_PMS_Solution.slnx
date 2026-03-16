@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="HR_PMS.API/HR_PMS.API.csproj" Id="d34f5024-a322-4813-a1a0-9e6913cd26d6" />
+  <Project Path="HR_PMS.Domain/HR_PMS.Domain.csproj" />
+  <Project Path="HR_PMS.Shared/HR_PMS.Shared.csproj" Id="27679e78-57ad-450d-a7a9-276bb6c58bbd" />
+</Solution>
