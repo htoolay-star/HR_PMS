@@ -1,11 +1,13 @@
 ﻿using AutoMapper;
+using HR_PMS.Domain.Entities;
 using HR_PMS.Domain.Interfaces;
 using HR_PMS.Shared.Constants;
 using HR_PMS.Shared.DTOs.AuthDtos;
 using HR_PMS.Shared.DTOs.Cache;
 using HR_PMS.Shared.Enums;
-using HR_PMS.Shared.Models;
+using HR_PMS.Shared.Exceptions;
 using HR_PMS.Shared.Extension;
+using HR_PMS.Shared.Models;
 using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity.Data;
@@ -17,7 +19,6 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
-using HR_PMS.Shared.Exceptions;
 
 namespace HR_PMS.Domain.Services
 {
@@ -88,7 +89,10 @@ namespace HR_PMS.Domain.Services
             user.IsOnline = true;
             user.LastLoginAt = DateTime.UtcNow;
 
+            var roles = await uow.Users.GetUserRolesAsync(user.UserId);
+
             var userCache = mapper.Map<UserCacheItem>(user);
+            userCache.Roles = roles.ToList();
 
             var accessTokenResult = GenerateJwtToken(userCache);
 
@@ -107,8 +111,9 @@ namespace HR_PMS.Domain.Services
                 refreshToken,
                 user.Username,
                 user.Email,
-                accessTokenResult.Role,
-                accessTokenResult.Expiration);
+                string.Join(", ", userCache.Roles),
+                accessTokenResult.Expiration,
+                userCache.MaxRoleLevel);
         }
 
         public async Task<bool> LogoutAsync(Guid publicId)
@@ -157,6 +162,9 @@ namespace HR_PMS.Domain.Services
 
             if (userEntity == null) throw new AppException(AuthMessages.Security.InvalidRefreshToken, 401);
 
+            var currentRoles = await uow.Users.GetUserRolesAsync(userEntity.UserId);
+            cachedUser.Roles = currentRoles.ToList();
+
             var newAccessToken = GenerateJwtToken(cachedUser);
             var newRefreshToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(AuthConstants.Security.RefreshTokenBytes));
 
@@ -178,7 +186,8 @@ namespace HR_PMS.Domain.Services
                 cachedUser.Username,
                 cachedUser.Email,
                 newAccessToken.Role,
-                newAccessToken.Expiration);
+                newAccessToken.Expiration,
+                cachedUser.MaxRoleLevel);
         }
 
         private AuthResponse GenerateJwtToken(UserCacheItem user)
@@ -215,8 +224,11 @@ namespace HR_PMS.Domain.Services
                 "",
                 user.Username,
                 user.Email,
-                user.Roles.FirstOrDefault() ?? AuthRoles.Employee,
-                tokenDescriptor.ValidTo);
+                user.Roles != null && user.Roles.Any()
+                    ? string.Join(", ", user.Roles)
+                : AuthRoles.Employee,
+                tokenDescriptor.ValidTo,
+                user.MaxRoleLevel);
         }
 
         public async Task<Guid?> RegisterAsync(Shared.DTOs.AuthDtos.RegisterRequest request)

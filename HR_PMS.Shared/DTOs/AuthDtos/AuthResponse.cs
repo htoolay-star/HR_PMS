@@ -10,6 +10,7 @@ namespace HR_PMS.Shared.DTOs.AuthDtos
         string Username,
         string Email,
         string Role,
-        DateTime Expiration
+        DateTime Expiration,
+        byte MaxRoleLevel
     );
 }

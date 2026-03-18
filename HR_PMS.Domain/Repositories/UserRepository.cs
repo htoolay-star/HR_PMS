@@ -28,30 +28,40 @@ namespace HR_PMS.Domain.Repositories
 
         #region EF Core Methods (Read & Basic Add)
 
+        private IQueryable<User> GetBaseQuery() =>
+        _context.Users
+            .Include(u => u.UserRoleUsers)
+                .ThenInclude(ur => ur.Role)
+            .Where(u => !u.IsDeleted);
+
         public async Task<User?> GetByPublicIdAsync(Guid publicId)
         {
-            return await _context.Users
-                .Include(u => u.UserRoleUsers)
-                    .ThenInclude(ur => ur.Role)
-                .FirstOrDefaultAsync(u => u.PublicId == publicId && !u.IsDeleted);
+            return await GetBaseQuery().FirstOrDefaultAsync(u => u.PublicId == publicId);
         }
 
         public async Task<User?> GetByRefreshTokenAsync(string refreshToken)
         {
-            return await _context.Users
-                .Include(u => u.UserRoleUsers)
-                    .ThenInclude(ur => ur.Role)
-                .FirstOrDefaultAsync(u => u.RefreshToken == refreshToken);
+            return await GetBaseQuery().FirstOrDefaultAsync(u => u.RefreshToken == refreshToken);
         }
 
         public async Task AddAsync(User user) => await _context.Users.AddAsync(user);
 
         public async Task<User?> GetByEmailAsync(string email)
         {
-            return await _context.Users
-                .Include(u => u.UserRoleUsers)
-                    .ThenInclude(ur => ur.Role)
-                .FirstOrDefaultAsync(u => u.Email == email);
+            return await GetBaseQuery().FirstOrDefaultAsync(u => u.Email == email);
+        }
+
+        public async Task<IEnumerable<string>> GetUserRolesAsync(int userId)
+        {
+            var connection = await GetOpenConnectionAsync();
+
+            const string sql = @"
+                SELECT r.Name 
+                FROM [Identity].[Roles] r
+                INNER JOIN [Identity].[UserRoles] ur ON r.RoleId = ur.RoleId
+                WHERE ur.UserId = @UserId AND r.IsActive = 1";
+
+            return await connection.QueryAsync<string>(sql, new { UserId = userId });
         }
 
         #endregion
@@ -60,7 +70,7 @@ namespace HR_PMS.Domain.Repositories
 
         public async Task<Guid?> CreateUserWithSpAsync(User user, byte defaultRoleId)
         {
-            using var connection = await GetOpenConnectionAsync();
+            var connection = await GetOpenConnectionAsync();
 
             var parameters = new
             {
@@ -83,7 +93,7 @@ namespace HR_PMS.Domain.Repositories
 
         public async Task<bool> PatchUserAsync(Guid publicId, UpdateUserRequest request)
         {
-            using var connection = await GetOpenConnectionAsync();
+            var connection = await GetOpenConnectionAsync();
             var updateFields = new List<string>();
             var parameters = new DynamicParameters();
 
@@ -102,14 +112,14 @@ namespace HR_PMS.Domain.Repositories
 
             if (!updateFields.Any()) return false;
 
-            var sql = $"UPDATE [Identity].[Users] SET {string.Join(", ", updateFields)}";
+            var sql = $"UPDATE [Identity].[Users] SET {string.Join(", ", updateFields)} WHERE PublicId = @PublicId";
 
             return await connection.ExecuteAsync(sql, parameters) > 0;
         }
 
         public async Task<bool> UpdatePasswordHashAsync(Guid publicId, string newHash)
         {
-            using var connection = await GetOpenConnectionAsync();
+            var connection = await GetOpenConnectionAsync();
             var sql = @"
                 UPDATE [Identity].[Users] 
                 SET PasswordHash = @Hash
@@ -120,28 +130,28 @@ namespace HR_PMS.Domain.Repositories
 
         public async Task<bool> UpdateEmailAsync(Guid publicId, string newEmail)
         {
-            using var connection = await GetOpenConnectionAsync();
+            var connection = await GetOpenConnectionAsync();
             var sql = "UPDATE [Identity].[Users] SET Email = @Email WHERE PublicId = @PublicId";
             return await connection.ExecuteAsync(sql, new { Email = newEmail, PublicId = publicId }) > 0;
         }
 
         public async Task<bool> ExistsAsync(string email)
         {
-            using var connection = await GetOpenConnectionAsync();
+            var connection = await GetOpenConnectionAsync();
             var sql = "SELECT COUNT(1) FROM [Identity].[Users] WHERE Email = @Email";
             return await connection.ExecuteScalarAsync<int>(sql, new { Email = email }) > 0;
         }
 
         public async Task<bool> UpdateProfilePictureAsync(Guid publicId, string? imageUrl)
         {
-            using var connection = await GetOpenConnectionAsync();
-            const string sql = "UPDATE [Identity].[Users] SET ProfilePictureUrl = @ImageUrl, UpdatedAt = GETUTCDATE() WHERE PublicId = @PublicId";
+            var connection = await GetOpenConnectionAsync();
+            const string sql = "UPDATE [Identity].[Users] SET ProfilePictureUrl = @ImageUrl WHERE PublicId = @PublicId";
             return await connection.ExecuteAsync(sql, new { ImageUrl = imageUrl, PublicId = publicId }) > 0;
         }
 
         public async Task<bool> SoftDeleteUserAsync(Guid publicId)
         {
-            using var connection = await GetOpenConnectionAsync();
+            var connection = await GetOpenConnectionAsync();
             const string sql = @"
                 UPDATE [Identity].[Users] 
                 SET IsDeleted = 1, 
@@ -155,14 +165,14 @@ namespace HR_PMS.Domain.Repositories
 
         public async Task<bool> HardDeleteUserAsync(Guid publicId)
         {
-            using var connection = await GetOpenConnectionAsync();
+            var connection = await GetOpenConnectionAsync();
             const string sql = "DELETE FROM [Identity].[Users] WHERE PublicId = @PublicId";
             return await connection.ExecuteAsync(sql, new { PublicId = publicId }) > 0;
         }
 
         public async Task<bool> VerifyEmailAsync(Guid publicId)
         {
-            using var connection = await GetOpenConnectionAsync();
+            var connection = await GetOpenConnectionAsync();
             const string sql = @"
                 UPDATE [Identity].[Users] 
                 SET IsEmailVerified = 1
@@ -173,8 +183,11 @@ namespace HR_PMS.Domain.Repositories
 
         private async Task<IDbConnection> GetOpenConnectionAsync()
         {
-            var connection = new SqlConnection(_connectionString);
-            await connection.OpenAsync();
+            var connection = _context.Database.GetDbConnection();
+
+            if (connection.State != ConnectionState.Open)
+                await ((SqlConnection)connection).OpenAsync();
+
             return connection;
         }
 

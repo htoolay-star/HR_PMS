@@ -13,6 +13,7 @@ namespace HR_PMS.Domain.Interfaces
         Task AddAsync(User user);
         Task<bool> ExistsAsync(string email);
         Task<User?> GetByEmailAsync(string email);
+        Task<IEnumerable<string>> GetUserRolesAsync(int userId);
         Task<Guid?> CreateUserWithSpAsync(User user, byte defaultRoleId);
         Task<bool> PatchUserAsync(Guid publicId, UpdateUserRequest request);
         Task<bool> UpdatePasswordHashAsync(Guid publicId, string newHash);

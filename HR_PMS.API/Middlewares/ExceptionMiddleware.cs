@@ -19,45 +19,10 @@ namespace HR_PMS.API.Middlewares
             catch (Exception ex)
             {
                 logger.LogError(ex, ex.Message);
+
+                var (statusCode, message, errors) = MapException(ex);
+
                 context.Response.ContentType = "application/json";
-
-                var statusCode = (int)HttpStatusCode.InternalServerError;
-                var message = AuthMessages.System.InternalServerError;
-                object? errors = null;
-
-                if (ex is ValidationException valEx)
-                {
-                    statusCode = (int)HttpStatusCode.BadRequest;
-                    message = "Validation failed.";
-
-                    errors = valEx.Errors
-                        .GroupBy(e => e.PropertyName)
-                        .ToDictionary(
-                            g => g.Key,
-                            g => g.Select(x => x.ErrorMessage).ToArray()
-                        );
-                }
-                else if (ex is AppException appEx)
-                {
-                    statusCode = appEx.StatusCode;
-                    message = appEx.Message;
-                }
-                else if (ex is InvalidOperationException)
-                {
-                    statusCode = (int)HttpStatusCode.InternalServerError;
-                    message = env.IsDevelopment() ? ex.Message : AuthMessages.System.InternalServerError;
-                }
-                else if (ex is UnauthorizedAccessException)
-                {
-                    statusCode = (int)HttpStatusCode.Unauthorized;
-                    message = ex.Message;
-                }
-
-                if (statusCode == (int)HttpStatusCode.InternalServerError && !env.IsDevelopment())
-                {
-                    message = AuthMessages.System.InternalServerError;
-                }
-
                 context.Response.StatusCode = statusCode;
 
                 var response = env.IsDevelopment()
@@ -69,10 +34,32 @@ namespace HR_PMS.API.Middlewares
                     PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
                     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
                 };
-                var json = JsonSerializer.Serialize(response, options);
 
-                await context.Response.WriteAsync(json);
+                await context.Response.WriteAsJsonAsync(response, options);
             }
         }
+
+        private (int StatusCode, string Message, object? Errors) MapException(Exception ex) => ex switch
+        {
+            ValidationException valEx => (
+                (int)HttpStatusCode.BadRequest,
+                "Validation failed.",
+                valEx.Errors.GroupBy(e => e.PropertyName).ToDictionary(g => g.Key, g => g.Select(x => x.ErrorMessage).ToArray())
+            ),
+
+            AppException appEx => (appEx.StatusCode, appEx.Message, null),
+
+            UnauthorizedAccessException => ((int)HttpStatusCode.Unauthorized, ex.Message, null),
+
+            Microsoft.Data.SqlClient.SqlException => ((int)HttpStatusCode.BadRequest, ex.Message, null),
+
+            InvalidOperationException => (
+                (int)HttpStatusCode.InternalServerError,
+                env.IsDevelopment() ? ex.Message : AuthMessages.System.InternalServerError,
+                null
+            ),
+
+            _ => ((int)HttpStatusCode.InternalServerError, AuthMessages.System.InternalServerError, null)
+        };
     }
 }
